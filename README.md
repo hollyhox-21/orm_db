@@ -1,6 +1,6 @@
 # Учебная платформа ORM и Hibernate
 
-Учебный проект на Java 17+, Spring Boot, Spring Data JPA, Hibernate и PostgreSQL. Платформа хранит структуру курсов, расписание уроков, записи студентов, домашние работы и результаты тестов. Учебные сценарии доступны через Java-сервисы, а базовые операции CRUD — через интерфейсы `JpaRepository`.
+Учебный проект на Java 17+, Spring Boot, Spring Data JPA, Hibernate и PostgreSQL. Платформа хранит структуру курсов, расписание уроков, записи студентов, домашние работы и результаты тестов. Учебные сценарии доступны через REST API и Java-сервисы. Базовые операции CRUD реализованы через интерфейсы `JpaRepository`.
 
 ## Запуск
 
@@ -19,7 +19,7 @@ export DB_PASSWORD=local_example
 ./gradlew bootRun
 ```
 
-Если PostgreSQL ещё запускается, повторите проверку `pg_isready` до сообщения `accepting connections`. Подставьте свои параметры для существующего сервера. Hibernate по умолчанию создаёт и обновляет схему (`DB_DDL_AUTO=update`). `bootRun` запускает Spring-контекст и инициализирует схему. После инициализации процесс завершается, поскольку приложение предоставляет Java-сервисы без HTTP-сервера. Для воспроизводимого запуска учебных сценариев используйте интеграционные тесты ниже.
+Если PostgreSQL ещё запускается, повторите проверку `pg_isready` до сообщения `accepting connections`. Подставьте свои параметры для существующего сервера. Hibernate по умолчанию создаёт и обновляет схему (`DB_DDL_AUTO=update`). `bootRun` инициализирует схему и запускает HTTP-сервер на `http://localhost:8080`. Для воспроизводимого запуска учебных сценариев используйте адаптированные примеры REST или интеграционные тесты ниже.
 
 ## Сценарии и модель
 
@@ -37,7 +37,54 @@ export DB_PASSWORD=local_example
 
 Дедлайн задания и лимит времени теста хранятся как параметры. Приём работ и подсчёт баллов не применяют таймер или ограничения по дате.
 
-### Java-сервисы
+## REST API
+
+Тела запросов и ответов используют JSON. Даты передаются как `YYYY-MM-DD`, время — как ISO 8601 с часовым поясом. Учебный API принимает идентификаторы участников непосредственно в запросах. Аутентификация отсутствует, поэтому используйте API в локальной учебной среде.
+
+| Метод и путь | Тело запроса | Успешный ответ |
+| --- | --- | --- |
+| `POST /api/users` | `name`, `email`, `role` (`STUDENT`, `TEACHER` или `ADMIN`) | `201`, объект с `id` |
+| `POST /api/categories` | `name` | `201`, объект с `id` |
+| `POST /api/courses` | `title`, `description`, `categoryId`, `teacherId`, опционально `duration`, `startDate` | `201`, курс с программой и заголовок `Location` |
+| `GET /api/courses/{id}` | — | `200`, данные курса, модули и уроки с расписанием |
+| `PUT /api/courses/{id}` | `title`, `description`, `teacherId` | `204` |
+| `DELETE /api/courses/{id}` | — | `204` |
+| `POST /api/courses/{id}/modules` | `title`, `description`, `orderIndex` | `201`, объект с `id` |
+| `POST /api/modules/{id}/lessons` | `title`, `content`, опционально `videoUrl` | `201`, объект с `id` |
+| `PUT /api/lessons/{id}/schedule` | `teacherId`, `scheduledAt` (`null` снимает занятие с расписания) | `204` |
+| `POST /api/courses/{id}/enroll?user={userId}` | — | `201`, запись на курс |
+| `DELETE /api/courses/{id}/enroll?user={userId}` | — | `204` |
+| `POST /api/lessons/{id}/assignments` | `teacherId`, `title`, `description`, `maxScore`, опционально `dueDate` | `201`, объект с `id` |
+| `POST /api/assignments/{id}/submit` | `studentId`, `content` | `201`, отправленное решение |
+| `GET /api/users/{id}/assignments` | — | `200`, списки `assignments` из текущих записей на курсы и `submissions` с решениями и оценками |
+| `PUT /api/submissions/{id}/grade` | `teacherId`, `score`, опционально `feedback` | `204` |
+| `POST /api/modules/{id}/quiz` | `teacherId`, `title`, опционально `timeLimit`, массив `questions` | `201`, объект с `id` |
+| `GET /api/quizzes/{id}` | — | `200`, вопросы и варианты ответов без ключа |
+| `POST /api/quizzes/{id}/submit` | `studentId`, `answers`, например `{"4":[12,13]}` | `201`, результат попытки с баллом |
+
+В запросе создания теста каждый вопрос содержит `text`, `type` (`SINGLE_CHOICE` или `MULTIPLE_CHOICE`) и массив `options`. Каждый вариант содержит `text` и булево поле `correct`.
+
+Ошибки возвращаются как `application/problem+json`. Код `400` означает невалидный запрос или нарушение правила сервиса, `404` — отсутствующую запись, `409` — конфликт с ограничением базы данных.
+
+Например, создайте преподавателя и категорию, затем подставьте полученные идентификаторы в запрос курса:
+
+```sh
+curl -i http://localhost:8080/api/users \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Анна","email":"anna@example.com","role":"TEACHER"}'
+
+curl -i http://localhost:8080/api/categories \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Базы данных"}'
+
+curl -i http://localhost:8080/api/courses \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Основы Hibernate","description":"Связи JPA","categoryId":1,"teacherId":1}'
+
+curl -i http://localhost:8080/api/courses/1
+```
+
+## Java-сервисы
 
 В Spring-компоненте можно внедрить `CourseService`, `EnrollmentService`, `AssignmentService` и `QuizService`. Например, после сохранения преподавателя, студента и категории через соответствующие репозитории:
 
@@ -79,13 +126,14 @@ export TEST_DB_PASSWORD=test_example
 docker stop orm-db-postgres-test
 ```
 
-Тесты с `@SpringBootTest` проверяют создание схемы и внешних ключей, уникальность email, CRUD и каскады, lazy loading и загрузку через граф, запись и отписку, сдачу и оценивание работ, проверку ответов и хранение результатов. Отчёт Gradle находится в `build/reports/tests/test/index.html`.
+Тесты с `@SpringBootTest` проверяют создание схемы и внешних ключей, уникальность email, CRUD и каскады, lazy loading и загрузку через граф, запись и отписку, сдачу и оценивание работ, проверку ответов и хранение результатов. HTTP-тесты запускают сервер на случайном порту и проверяют основные сценарии, JSON-ответы и статусы ошибок. Отчёт Gradle находится в `build/reports/tests/test/index.html`.
 
 ## Структура и порядок реализации
 
 - `entity` — JPA-модель из 15 сущностей, связи и ограничения.
 - `repository` — интерфейсы CRUD и целевые запросы для учебных сценариев.
 - `service` — транзакции, правила записи и проверки ролей, программа курса, домашние работы и тесты.
-- `src/test` — интеграционные проверки Spring и PostgreSQL.
+- `web` — REST-контроллеры, валидация запросов и обработка ошибок.
+- `src/test` — интеграционные проверки HTTP, Spring и PostgreSQL.
 
 Модель и репозитории образуют основу сценариев управления курсами. Запись студента на курс используется при приёме работ и тестировании. Интеграционные проверки проходят через эти же точки входа.

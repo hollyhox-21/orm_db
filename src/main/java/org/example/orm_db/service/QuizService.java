@@ -51,6 +51,7 @@ public class QuizService {
         requireTeacher(teacherId, module.getCourse().getTeacher());
         check(timeLimit == null || timeLimit > 0, "Time limit must be positive");
         check(!questions.isEmpty(), "Quiz must have at least one question");
+        check(module.getQuiz() == null, "Module already has a quiz");
         Quiz quiz = module.createQuiz(title, timeLimit);
         for (QuestionDraft draft : questions) {
             check(draft.type() != null && draft.options().size() >= 2, "Question type and two options are required");
@@ -107,6 +108,26 @@ public class QuizService {
 
     private Set<Long> optionIds(Question question, Predicate<AnswerOption> filter) {
         return question.getOptions().stream().filter(filter).map(AnswerOption::getId).collect(Collectors.toSet());
+    }
+
+    @Transactional(readOnly = true)
+    public QuizView getQuiz(long quizId) {
+        Quiz quiz = require(quizzes, quizId, "Quiz");
+        List<QuestionView> questions = quiz.getQuestions().stream()
+                .map(question -> new QuestionView(question.getId(), question.getText(), question.getType(),
+                        question.getOptions().stream()
+                                .map(option -> new OptionView(option.getId(), option.getText())).toList()))
+                .toList();
+        return new QuizView(quiz.getId(), quiz.getTitle(), quiz.getTimeLimit(), questions);
+    }
+
+    public record QuizView(long id, String title, Integer timeLimit, List<QuestionView> questions) {
+    }
+
+    public record QuestionView(long id, String text, QuestionType type, List<OptionView> options) {
+    }
+
+    public record OptionView(long id, String text) {
     }
 
     public record QuestionDraft(String text, QuestionType type, List<OptionDraft> options) {

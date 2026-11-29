@@ -76,7 +76,8 @@ public class CourseService {
     public CourseOutline getOutline(long courseId) {
         Course course = courses.findWithModulesById(courseId)
                 .orElseThrow(() -> new EntityNotFoundException("Course " + courseId + " not found"));
-        return new CourseOutline(course.getId(), course.getTitle(), course.getModules().stream()
+        return new CourseOutline(course.getId(), course.getTitle(), course.getDescription(), course.getCategory().getId(),
+                course.getTeacher().getId(), course.getDuration(), course.getStartDate(), course.getModules().stream()
                 .map(module -> new ModuleOutline(module.getId(), module.getTitle(), module.getLessons().stream()
                         .map(lesson -> new LessonOutline(lesson.getId(), lesson.getTitle(), lesson.getScheduledAt())).toList()))
                 .toList());
@@ -88,7 +89,8 @@ public class CourseService {
         return user;
     }
 
-    public record CourseOutline(long id, String title, List<ModuleOutline> modules) {
+    public record CourseOutline(long id, String title, String description, long categoryId, long teacherId,
+                                String duration, LocalDate startDate, List<ModuleOutline> modules) {
     }
 
     public record ModuleOutline(long id, String title, List<LessonOutline> lessons) {

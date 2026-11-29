@@ -73,4 +73,32 @@ public class AssignmentService {
     public List<Submission> listForStudent(long studentId) {
         return submissions.findByStudentId(studentId);
     }
+
+    @Transactional(readOnly = true)
+    public StudentAssignments getStudentAssignments(long studentId) {
+        requireRole(require(users, studentId, "User"), Role.STUDENT);
+        List<AssignmentView> available = assignments.findAvailableToStudent(studentId).stream()
+                .map(assignment -> new AssignmentView(assignment.getId(), assignment.getTitle(),
+                        assignment.getDescription(), assignment.getDueDate(), assignment.getMaxScore()))
+                .toList();
+        List<SubmissionView> submitted = submissions.findByStudentId(studentId).stream()
+                .map(submission -> SubmissionView.from(submission, submission.getAssignment().getId()))
+                .toList();
+        return new StudentAssignments(available, submitted);
+    }
+
+    public record StudentAssignments(List<AssignmentView> assignments, List<SubmissionView> submissions) {
+    }
+
+    public record AssignmentView(long id, String title, String description, LocalDate dueDate, int maxScore) {
+    }
+
+    public record SubmissionView(long id, long assignmentId, Instant submittedAt, String content,
+                                 String status, Integer score, String feedback) {
+        public static SubmissionView from(Submission submission, long assignmentId) {
+            return new SubmissionView(submission.getId(), assignmentId, submission.getSubmittedAt(),
+                    submission.getContent(), submission.getStatus().name(), submission.getScore(),
+                    submission.getFeedback());
+        }
+    }
 }
